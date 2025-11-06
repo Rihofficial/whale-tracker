@@ -76,7 +76,7 @@ router.get('/:address', async (req, res) => {
  */
 router.post('/', async (req, res) => {
   try {
-    const { address, label } = req.body;
+    let { address, label } = req.body;
 
     // Validate input
     if (!address) {
@@ -86,16 +86,33 @@ router.post('/', async (req, res) => {
       });
     }
 
-    // Basic Ethereum address validation
-    if (!/^0x[a-fA-F0-9]{40}$/.test(address)) {
+    // Normalize to lowercase for consistent storage/lookup
+    address = address.toLowerCase();
+
+    // Basic Ethereum address validation (lowercase)
+    if (!/^0x[a-f0-9]{40}$/.test(address)) {
       return res.status(400).json({
         success: false,
         error: 'Invalid Ethereum address'
       });
     }
 
+    // Prevent adding a wallet that's already being monitored
+    const existing = await Wallet.findOne({ address });
+    if (existing && existing.isActive) {
+      return res.status(409).json({
+        success: false,
+        error: 'Wallet is already being monitored'
+      });
+    }
+
+    // Ensure label is a string (or default to empty string)
+    if (label && typeof label !== 'string') {
+      label = String(label);
+    }
+
     // Add wallet using whale monitor
-    const wallet = await whaleMonitor.addWallet(address, label);
+    const wallet = await whaleMonitor.addWallet(address, label || '');
 
     res.status(201).json({
       success: true,

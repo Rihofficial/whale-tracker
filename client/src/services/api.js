@@ -1,8 +1,9 @@
 // API service for making HTTP requests to our backend
 import axios from 'axios';
 
+
 // Base URL - change this when deploying
-const API_BASE_URL = 'http://localhost:5000/api';
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
 // Create axios instance with default config
 const api = axios.create({
