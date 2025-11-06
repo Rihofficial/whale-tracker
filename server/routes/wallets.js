@@ -1,4 +1,4 @@
-// API endpoints for wallet operations
+
 const express = require('express');
 const router = express.Router();
 const Wallet = require('../models/wallet');

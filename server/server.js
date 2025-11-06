@@ -1,14 +1,12 @@
-// Main entry point - UPDATED VERSION
+// Main entry point - CORRECTED VERSION
 const express = require('express');
-const http = require('http'); // Need this for Socket.io
-const { Server } = require('socket.io'); // Socket.io
+const http = require('http');
+const { Server } = require('socket.io');
 const cors = require('cors');
 const dotenv = require('dotenv');
 const connectDB = require('./config/db');
 const initializeSocket = require('./websocket/socketHandler');
 const whaleMonitor = require('./services/whaleMonitor');
-const errorHandler = require('./middleware/errorHandler');
-const notFound = require('./middleware/notFound');
 
 // Load environment variables
 dotenv.config();
@@ -16,13 +14,13 @@ dotenv.config();
 // Initialize Express app
 const app = express();
 
-// Create HTTP server (Socket.io needs this)
+// Create HTTP server
 const server = http.createServer(app);
 
 // Initialize Socket.io
 const io = new Server(server, {
   cors: {
-    origin: 'http://localhost:5173', // Vite's default port
+    origin: 'http://localhost:5173',
     methods: ['GET', 'POST']
   }
 });
@@ -31,25 +29,15 @@ const io = new Server(server, {
 app.use(cors());
 app.use(express.json());
 
-// Error handling (must be AFTER all routes)
-app.use(notFound);
-app.use(errorHandler);
-
 // Connect to MongoDB
 connectDB();
 
 // Initialize Socket.io handlers
 initializeSocket(io);
 
-// Import routes
-const walletRoutes = require('./routes/wallets');
-const transactionRoutes = require('./routes/transactions');
-const statsRoutes = require('./routes/stats');
-
-// Use routes
-app.use('/api/wallets', walletRoutes);
-app.use('/api/transactions', transactionRoutes);
-app.use('/api/stats', statsRoutes);
+// ============================================
+// ROUTES - MUST BE HERE, BEFORE ERROR HANDLERS
+// ============================================
 
 // Root route
 app.get('/', (req, res) => {
@@ -73,12 +61,56 @@ app.get('/health', (req, res) => {
   });
 });
 
-// Start whale monitoring
-// We'll start this after server is running
+// Import and use API routes
+const walletRoutes = require('./routes/wallets');
+const transactionRoutes = require('./routes/transactions');
+const statsRoutes = require('./routes/stats');
+
+app.use('/api/wallets', walletRoutes);
+app.use('/api/transactions', transactionRoutes);
+app.use('/api/stats', statsRoutes);
+
+// ============================================
+// ERROR HANDLERS - MUST BE AFTER ALL ROUTES
+// ============================================
+
+// 404 handler
+app.use((req, res, next) => {
+  res.status(404).json({
+    success: false,
+    error: `Route ${req.originalUrl} not found`
+  });
+});
+
+// Error handler
+app.use((err, req, res, next) => {
+  console.error('Error:', err);
+  
+  if (err.name === 'ValidationError') {
+    return res.status(400).json({
+      success: false,
+      error: 'Validation Error',
+      details: Object.values(err.errors).map(e => e.message)
+    });
+  }
+  
+  if (err.code === 11000) {
+    return res.status(400).json({
+      success: false,
+      error: 'This wallet is already being monitored'
+    });
+  }
+  
+  res.status(err.statusCode || 500).json({
+    success: false,
+    error: err.message || 'Server Error'
+  });
+});
+
+// Start whale monitoring after server is running
 setTimeout(async () => {
   try {
-    // Add some initial whale wallets to monitor
-    // These are real known whale wallets (public blockchain data)
+    // Add initial whale wallets
     await whaleMonitor.addWallet('0x00000000219ab540356cBB839Cbe05303d7705Fa', 'ETH 2.0 Deposit Contract');
     await whaleMonitor.addWallet('0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2', 'WETH Contract');
     
@@ -88,7 +120,7 @@ setTimeout(async () => {
   } catch (error) {
     console.error('Error starting whale monitor:', error.message);
   }
-}, 3000); // Wait 3 seconds for DB to be ready
+}, 3000);
 
 // Graceful shutdown
 process.on('SIGTERM', () => {
@@ -105,4 +137,5 @@ const PORT = process.env.PORT || 5000;
 server.listen(PORT, () => {
   console.log(`🚀 Server running on port ${PORT}`);
   console.log(`🔌 Socket.io ready for connections`);
+  console.log(`📡 API endpoints available at http://localhost:${PORT}/api`);
 });
